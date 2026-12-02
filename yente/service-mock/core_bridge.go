@@ -287,6 +287,9 @@ func (g *Gateway) executeCore(ctx context.Context, route Route, channel, id, inp
 	if !validMessage(input) {
 		return transportReply{}, &coreFailure{http.StatusUnprocessableEntity, "invalid fictional command"}
 	}
+	if strings.HasPrefix(input, "/recorded ") {
+		return g.executeRecorded(ctx, route, channel, input)
+	}
 	if id != "" && !validID(id) {
 		return transportReply{}, &coreFailure{http.StatusUnprocessableEntity, "invalid event identity"}
 	}
