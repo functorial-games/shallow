@@ -27,6 +27,7 @@ const maxCoreOutput = 1 << 20
 
 type CoreBridge struct {
 	Binary, StateRoot, Materials string
+	RecordedPlans map[string]string // immutable fictional plans; never a journal
 	mu                           sync.Mutex // serialize script/show across this gateway instance
 	run                          func(context.Context, ...string) (string, error)
 }
@@ -55,7 +56,7 @@ func newCoreBridge(binary, root, materials string) (*CoreBridge, error) {
 			return "", errors.New("Idriç output exceeds size limit")
 		}
 		if err != nil {
-			return "", fmt.Errorf("Idriç process failed: %w", err)
+			return string(out), fmt.Errorf("Idriç process failed: %w", err)
 		}
 		return string(out), nil
 	}
