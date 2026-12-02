@@ -1,14 +1,14 @@
-# Yente transport mock (not the matchmaker)
+# Yente transport mock
 
-**New opt-in mode:** the CLI route can invoke the *existing* Idriç journal and fictional person model. Read [IDRIC-BRIDGE.md](IDRIC-BRIDGE.md) first. Without `-core`, all behavior remains the original transport-only mock. FastChat and SMS remain transport-only in either mode.
+The CLI can optionally use the existing Idriç journal and fictional person model. See [IDRIC-BRIDGE.md](IDRIC-BRIDGE.md).
 
-This small Go-standard-library test gateway mocks three ways of reaching **one** Yente service: SMS-shaped inbound JSON, existing native [FastChat](https://github.com/isomorphisms/fastchat) HTTPS/HTTP2 streaming provider requests, and command-line `curl` (which may be invoked from a Shizuku/rish shell). **No production service or participant account exists here.** By default every route returns an explicit canned acknowledgement. With the optional `-core` integration, only `/v1/cli/` invokes the original Idriç journal. This gateway does not invoke a language model, authenticate people, send SMS, evaluate a relationship, or authorize disclosure.
+The gateway provides SMS-shaped inbound JSON, native [FastChat](https://github.com/isomorphisms/fastchat) HTTPS/HTTP2 streaming, and command-line `curl` (also usable from a Shizuku/rish shell). Ordinary routes return a canned acknowledgement, or use the Idriç journal through `/v1/cli/` with `-core`. The `handoff-demo` route gives scripted replies across all three interfaces, using a fictional match and in-memory speaker selection.
 
 It belongs beside [Shallow PR #11](https://github.com/functorial-games/shallow/pull/11), whose `yente-conversation` executable already owns attributed evidence, permissions, revisions, correction and revocation. This gateway does not implement a rival conversation core. Its small in-memory receipt table only detects test retries and is lost on restart.
 
 ## Contract
 
-The five **fictional** route entries in `routes.synthetic.tsv` map route name -> existing fixture session -> fictional actor -> audience role. All three clients choose the route in the URL, not in a spoofable message body. The same `mockReply` function handles all clients. An unverified SMS sender is not an authenticated participant. Shared-session routing is refused: it requires the real Idriç consent/delivery checks, not a canned mock. These routes must never be deployed with real participants.
+The fictional entries in `routes.synthetic.tsv` map a route name to a fixture session, actor and audience role. Clients select the route in the URL. All three clients use the same mock dispatcher. The SMS sender is an unverified fixture label. Shared sessions require Idriç consent and delivery checks and are refused here. Use only fictional inputs on these routes.
 
 | Client | POST path | Body / response |
 | --- | --- | --- |
@@ -17,7 +17,29 @@ The five **fictional** route entries in `routes.synthetic.tsv` map route name ->
 | SMS transport simulator | `/v1/sms/partner-a` | JSON `{ "sender":"synthetic-a", "message_id":"sms-1", "text":"..." }`; JSON receipt, never an actual outbound SMS |
 | CLI / Shizuku rish | `/v1/cli/partner-a` | `text/plain` body and `X-Yente-Event-ID`; JSON receipt |
 
-Event IDs are scope-bound to route and transport. An identical SMS/CLI retry replays the same acknowledgement; a reused ID with different text is rejected. The mock has no cross-window history. Session-specific context and disclosure will be supplied by the *existing* Idriç core, not by the transport route or an AI guess.
+Event IDs are scoped to the route and transport. An identical SMS or CLI retry returns the original reply. Reusing an ID with different text is rejected.
+
+## Try the fictional handoff
+
+Use `handoff-demo` in place of `partner-a` in any endpoint above. Keep that same route throughout the exchange. FastChat displays the speaker name in the reply text.
+
+| Send | Reply |
+| --- | --- |
+| `Hi` | Yente offers to introduce Rowan. |
+| `/introduce` | Yente introduces Rowan and hands off the next message. |
+| `Hi` | Rowan greets you as the fictional match. |
+| `/back` | Yente returns and takes the next message. |
+
+After starting the gateway and setting up the CLI environment below, run the full exchange with distinct event IDs.
+
+```sh
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-001 'Hi'
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-002 /introduce
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-003 'Hi'
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-004 /back
+```
+
+The speaker selection belongs to the demo route and carries across interfaces. A restart returns the route to Yente. SMS and CLI retries return their saved replies without switching the speaker again. FastChat demo commands do not have retry IDs. The demo uses only the latest message to select a scripted reply and stays outside the journal even with `-core` enabled.
 
 ## Test
 
