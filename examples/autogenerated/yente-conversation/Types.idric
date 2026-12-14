@@ -113,6 +113,9 @@ record TurnPlan where
   wording : Text
   plan_active : Bool
   plan_delivered : Bool
+  seen_evidence : List (Key EvidenceKey)
+  seen_hypotheses : List (Key HypothesisKey)
+  historical_question : Bool
 
 public export
 record Proposal where

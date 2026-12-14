@@ -98,12 +98,7 @@ review_accounts target reason state = do
     then Left (Unknown "source review requires a current account from the person") else Right ()
   if null before then Left (Invalid "no earlier accounts") else Right ()
   if any (\review => key_text (basis review) ≟ reason) (source_reviews state) then Left (Invalid "review already recorded") else Right ()
-  let revised = reopen_source (Reopen key (Named reason) (map evidence_id before)) state
-  -- Pending wording may have depended on any old reading. Require a fresh
-  -- draft/approval. Actual past deliveries remain in the disclosure history.
-  let close_pending : Proposal → Proposal = \proposal => if same_key key (proposal_session proposal) && not (sent proposal)
-                         then { approved := False, revoked := True } proposal else proposal
-  Right ({ proposals := map close_pending (proposals revised) } revised)
+  Right (reopen_source (Reopen key (Named reason) (map evidence_id before)) state)
 
 -- Enclose competing readings by their hull. Unknown has the entire real line.
 hull : Bounds → Bounds → Bounds

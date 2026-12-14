@@ -32,7 +32,7 @@ event	family-answer-nera	answer	nera-private	hypothetical	How Nera would accommo
 event	family-story-daro	say	daro-private	daro	report	2025-12-20	2026-01-10	Mira calls me on Saturdays. When she was working that weekend, we spoke on Tuesday instead.
 event	family-answer-daro	answer	daro-private	episode	How Daro experienced a changed contact arrangement	daro-private-e1	-	family-parent	What made moving that call to Tuesday work for you?
 event	family-story-suri	say	suri-private	suri	report	2025-11-08	2026-01-10	I saw Lio tell his brother he could not help with a repair because he had already promised to help me move. I do not know how they arranged it afterward.
-event	family-answer-suri	answer	suri-private	summarize	Preserve the limit of Suri's firsthand account	suri-private-e1	-	family-friend	You saw him keep his commitment to you; the later arrangement with his brother remains outside your account.
+event	family-answer-suri	answer	suri-private	episode	Find out what happened after the promise	suri-private-e1	-	family-friend	What happened on moving day?
 event	family-proposal-lio	proposal	lio-private	lio	lio-to-mira	mira	couple	I want to visit most weeks myself; I do not expect you to join every week.
 event	family-approval-lio	approve	lio	lio-to-mira	1	I want to visit most weeks myself; I do not expect you to join every week.
 event	family-delivery-lio	deliver	lio	lio-to-mira	1	2026-01-10

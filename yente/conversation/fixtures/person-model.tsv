@@ -42,6 +42,7 @@ say	sol-home	sol	report		day2	I was quoting a rehearsal script in both answers.
 review-source	sol-home	sol-home-e3
 shareable	sol-home	uma	pair
 deliver	sol	later	1	day2
+deliver	sol	later	2	day2
 project	sol-home	early=1,choice=1
 note	sol-home	early	bad	meaning	sol-home-e2	-	0	1	Old reading again.	When?
 note	sol-home	early	rh4	meaning	sol-home-e2,sol-home-e3	-	*	*	The answer may describe the role.	Which part came from your own trip?

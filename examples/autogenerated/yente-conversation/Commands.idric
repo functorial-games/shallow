@@ -81,6 +81,16 @@ public export
 find_answer : Text → State → Maybe AnswerReceipt
 find_answer identifier state = find (\receipt => answer_event receipt ≟ identifier) (answer_receipts state)
 
+-- A delayed first admission must not attach today's reply to yesterday's
+-- superseded input. The receipt was recorded alongside the original command.
+current_input : Text → Text → State → Bool
+current_input session identifier state =
+  case find (\(key, _, _) => key ≟ identifier) (event_receipts state) of
+    Just (_, _, response) => case fields '\t' response of
+      ["OK", _, evidence] => evidence_current (Named session) (Named evidence) state
+      _ => False
+    Nothing => False
+
 recover_answer : Text → Text → AnswerReceipt → State → Either Failure Result
 recover_answer session identifier receipt state =
   case (find_session (Named session) state, find (\plan => same_key (answer_plan receipt) (plan_id plan)) (plans state)) of
@@ -104,7 +114,9 @@ admit_answer catalog session identifier fields state =
     Nothing => case find_session (Named session) state of
       Nothing => Left (Unknown "session")
       Just audience =>
-        if not (discussion_allowed audience && retention_allowed audience) then Left (Forbidden "answer requires discussion and retention consent") else do
+        if not (conversation_permitted audience) then Left (Forbidden "answer requires discussion and retention consent")
+        else if not (current_input session identifier state) then Left (Forbidden "input account superseded")
+        else do
           (plan, delivered) ← speak_plan catalog session fields state
           let receipt = AnswerForEvent identifier (plan_id plan) payload
           let committed = { answer_receipts := answer_receipts delivered ++ [receipt] } delivered
@@ -113,9 +125,23 @@ admit_answer catalog session identifier fields state =
 
 withdraw_answers : Text → State → State
 withdraw_answers session state =
-  let admitted = map answer_plan (answer_receipts state)
-  in { plans := map (\plan => if same_key (Named session) (plan_session plan) && has_key (plan_id plan) admitted then
-         { plan_active := False } plan else plan) (plans state) } state
+  let revoke_pending : Proposal → Proposal = \proposal => if not (sent proposal) &&
+        (same_key (Named session) (proposal_session proposal) || has_key (Named session) (destinations proposal))
+        then { approved := False, revoked := True } proposal else proposal
+  in { plans := map (\plan => if same_key (Named session) (plan_session plan) then
+         { plan_active := False, historical_question := False } plan else plan) (plans state),
+       proposals := map revoke_pending (proposals state) } state
+
+-- Fresh private input suspends a pending retelling without classifying
+-- the text. The previous revision cannot be approved by a delayed click.
+hold_pending : Text → State → State
+hold_pending session state = { proposals := map hold (proposals state) } state
+  where
+    hold : Proposal → Proposal
+    hold proposal =
+      if same_key (Named session) (proposal_session proposal) && not (sent proposal || revoked proposal)
+        then { approved := False, proposal_revision := S (proposal_revision proposal) } proposal
+        else proposal
 
 apply_operation : List Challenge → Text → State → Either Failure Result
 apply_operation catalog line state =
@@ -138,7 +164,7 @@ apply_operation catalog line state =
       ok "resume" session (change_session (Named session) (\item => { deferred_topics := filter (\old => old /= subject) (deferred_topics item) } item) state)
     ["say", session, actor, kind, happened, reported, sentence] => do
       item ← make_evidence (Named session) (Named actor) kind happened reported sentence state
-      ok "say" (key_text (evidence_id item)) (add_evidence item state)
+      ok "say" (key_text (evidence_id item)) (map (hold_pending session) (add_evidence item state))
     ["hypothesis", session, identifier, refs, dependencies, sentence] =>
       ok "hypothesis" identifier (add_hypothesis (Tentative (Named identifier) (Named session) sentence (map Named (comma_fields refs)) (map Named (comma_fields dependencies)) True) state)
     ["withdraw", session, actor, identifier] =>
@@ -194,7 +220,7 @@ apply_operation catalog line state =
     ["reply", target, actor, question, kind, happened, reported, sentence] => do
       session ← require_intake target state
       item ← make_evidence (session_id session) (Named actor) kind happened reported sentence state
-      ok "reply" (key_text (evidence_id item)) (link_reply session (Named question) item state)
+      ok "reply" (key_text (evidence_id item)) (map (hold_pending target) (link_reply session (Named question) item state))
     ["thread", target] => do
       session ← require_intake target state
       Right (CommandResult state (concat (map row (thread_rows (session_id session) state))) False)

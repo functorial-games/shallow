@@ -50,6 +50,7 @@ OK	approve	later
 OK	say	sol-home-e3
 OK	review-source	sol-home-e3
 
+ERR	deliver	stale: delivery revision
 ERR	deliver	forbidden: delivery requires current approval
 10:projection16:early=1,choice=11:*1:*
 
