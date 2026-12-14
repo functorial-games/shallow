@@ -138,3 +138,28 @@ func TestMockHandoffSharesActiveSpeakerAndPreservesRetryReceipts(t *testing.T) {
 	}
 	exchange("sms", handoffRoute, "sms-match", "Hello, Rowan", matchReplyPrefix, false)
 }
+
+func TestTokenScopedHandoffStaysOutsideJournal(t *testing.T) {
+	route := Route{Name: handoffRoute, Role: handoffRole, Actor: "demo-user", Session: "demo"}
+	g := newGateway(map[string]Route{handoffRoute: route}, "")
+	g.Core = &CoreBridge{} // No executable. Accidental journal dispatch must fail.
+	g.RouteTokens = map[string]string{handoffRoute: "handoff-only-fictional-token"}
+	send := func(path, mime, body, token string, status int, speaker string) {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, "/v1/"+path+"/"+handoffRoute, strings.NewReader(body))
+		request.Header.Set("Content-Type", mime)
+		request.Header.Set("Authorization", "Bearer "+token)
+		request.Header.Set("X-Yente-Event-ID", "demo-1")
+		response := httptest.NewRecorder()
+		g.ServeHTTP(response, request)
+		if response.Code != status || !strings.Contains(response.Body.String(), speaker) {
+			t.Fatalf("%s: %d %s", path, response.Code, response.Body.String())
+		}
+	}
+	token := g.RouteTokens[handoffRoute]
+	send("cli", "text/plain", "/introduce", "other-fictional-token", http.StatusUnauthorized, "unauthorized")
+	send("chat/completions", "application/json", `{"model":"yente-mock","stream":true,"messages":[{"role":"user","content":"hi"}]}`, token, 200, matchmakerReplyPrefix)
+	send("sms", "application/json", `{"sender":"demo-user","message_id":"sms-demo","text":"/introduce"}`, token, 200, matchmakerReplyPrefix)
+	send("responses", "application/json", `{"model":"yente-mock","stream":true,"input":[{"role":"user","content":"hi"}]}`, token, 200, matchReplyPrefix)
+	send("cli", "text/plain", "/back", token, 200, matchmakerReplyPrefix)
+}
