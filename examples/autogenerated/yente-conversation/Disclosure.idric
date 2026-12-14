@@ -83,11 +83,20 @@ holder_authorized actor proposal state =
     -- participant's confidence. Draft only from the holder's solo session.
     Just session => same_people [actor] (participants session)
 
+-- Revocation needs only holder identity. All other uses require live
+-- permission at the source, even when the recipient still wants to talk.
+source_permitted : Key PersonKey → Proposal → State → Bool
+source_permitted actor proposal state =
+  holder_authorized actor proposal state &&
+  case find_session (proposal_session proposal) state of
+    Nothing => False
+    Just session => discussion_allowed session && retention_allowed session
+
 destination_permitted : Key PersonKey → List (Key PersonKey) → Key SessionKey → State → Bool
 destination_permitted actor intended identifier state =
   case find_session identifier state of
     Nothing => False
-    Just session => not (null (participants session)) && retention_allowed session &&
+    Just session => not (null (participants session)) && discussion_allowed session && retention_allowed session &&
       any (\person => has_key person intended) (participants session) &&
       all (\person => same_key person actor || has_key person intended) (participants session)
 
@@ -117,7 +126,7 @@ draft_disclosure : Key PersonKey → Proposal → State → Either Failure State
 draft_disclosure actor proposal state =
   if not (valid_name (proposal_id proposal)) || not (nonblank (proposal_text proposal))
     then Left (Invalid "disclosure identifier or text")
-  else if not (holder_authorized actor proposal state)
+  else if not (source_permitted actor proposal state)
     then Left (Forbidden "only the holder in the source session may draft")
   else if not (valid_recipients actor (recipients proposal) state)
     then Left (Invalid "disclosure recipients")
@@ -137,7 +146,7 @@ edit_disclosure actor identifier revision text intended selected state =
   case find_proposal identifier state of
     Nothing => Left (Unknown "disclosure")
     Just proposal =>
-      if not (holder_authorized actor proposal state)
+      if not (source_permitted actor proposal state)
         then Left (Forbidden "only the holder may edit")
       else if not (proposal_revision proposal ≟ revision)
         then Left (Stale "disclosure revision")
@@ -157,7 +166,7 @@ approve_disclosure actor identifier revision exact_text state =
   case find_proposal identifier state of
     Nothing => Left (Unknown "disclosure")
     Just proposal =>
-      if not (holder_authorized actor proposal state)
+      if not (source_permitted actor proposal state)
         then Left (Forbidden "only the holder may approve")
       else if not (proposal_revision proposal ≟ revision) || not (proposal_text proposal ≟ exact_text)
         then Left (Stale "approval must identify the exact text and revision")
@@ -180,6 +189,7 @@ revoke_disclosure actor identifier state =
     Just proposal =>
       if not (holder_authorized actor proposal state)
         then Left (Forbidden "only the holder may revoke")
+      else if revoked proposal then Right state
       else
         let copied = map (delivered_evidence_id proposal) (destinations proposal)
             invalidated = Evidence.invalidate_evidence copied state
@@ -188,7 +198,7 @@ revoke_disclosure actor identifier state =
 recipient_destination : Proposal → Session → Bool
 recipient_destination proposal session =
   has_key (session_id session) (destinations proposal) &&
-  not (null (participants session)) && retention_allowed session &&
+  not (null (participants session)) && discussion_allowed session && retention_allowed session &&
   any (\person => has_key person (recipients proposal)) (participants session) &&
   all (\person => same_key person (holder proposal) || has_key person (recipients proposal)) (participants session)
 
@@ -213,7 +223,7 @@ deliver_disclosure actor identifier revision delivered_at state =
   case find_proposal identifier state of
     Nothing => Left (Unknown "disclosure")
     Just proposal =>
-      if not (holder_authorized actor proposal state)
+      if not (source_permitted actor proposal state)
         then Left (Forbidden "only the holder may request delivery")
       else if not (proposal_revision proposal ≟ revision)
         then Left (Stale "delivery revision")
@@ -242,7 +252,7 @@ shareable source recipient destination state = filter permitted (proposals state
   where
     permitted : Proposal → Bool
     permitted proposal = same_key (session_id source) (proposal_session proposal) &&
-      holder_authorized (holder proposal) proposal state && approved proposal &&
+      source_permitted (holder proposal) proposal state && approved proposal &&
       not (revoked proposal || sent proposal) && has_key recipient (recipients proposal) &&
       has_key destination (destinations proposal) && destination_has_person state recipient destination &&
       valid_destinations (holder proposal) (recipients proposal) (destinations proposal) state

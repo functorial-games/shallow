@@ -8,8 +8,10 @@ import (
 func TestRecordedPlansRejectCrossScopeAndUnframedPlans(t *testing.T) {
 	routes, err := loadRoutes(strings.NewReader(sampleRoutes))
 	if err != nil { t.Fatal(err) }
+	routes["handoff"] = Route{Name: "handoff", Role: "demo"}
 	for _, candidate := range []string{
 		"shared\tplan\tpause\ttarget\t-\t-\t-\twording\n",
+		"handoff\tplan\tpause\ttarget\t-\t-\t-\twording\n",
 		"partner-a\tplan\tpause\ttarget\t-\t-\t-\twording\npartner-a\tplan\tpause\ttarget\t-\t-\t-\twording\n",
 		"partner-c\tplan\tpause\ttarget\t-\t-\t-\twording\n",
 		"partner-a\tplan\tpause\ttarget\t-\t-\t-\n",

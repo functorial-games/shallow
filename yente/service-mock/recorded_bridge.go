@@ -35,8 +35,8 @@ func loadRecordedPlans(reader io.Reader, routes map[string]Route) (map[string]st
 			return nil, fmt.Errorf("fictional plan line %d: expected ROUTE and seven plan fields", number+1)
 		}
 		route, exists := routes[fields[0]]
-		if !exists || route.Role == "shared" {
-			return nil, fmt.Errorf("fictional plan line %d: unknown or shared route", number+1)
+		if !exists || (route.Role != "partner" && route.Role != "parent" && route.Role != "friend") {
+			return nil, fmt.Errorf("fictional plan line %d: expected a private core route", number+1)
 		}
 		if _, exists := plans[route.Name]; exists {
 			return nil, fmt.Errorf("fictional plan line %d: duplicate route", number+1)

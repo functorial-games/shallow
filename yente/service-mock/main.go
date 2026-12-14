@@ -96,7 +96,7 @@ func main() {
 	} else if gateway.Core != nil {
 		fmt.Fprintln(os.Stderr, "Yente fictional HTTPS transport: stateful CLI connected to Idriç journal; FastChat/SMS remain transport-only")
 	} else {
-		fmt.Fprintln(os.Stderr, "Yente fictional HTTPS transport: acknowledgements only (no Idriç journal)")
+		fmt.Fprintln(os.Stderr, "Yente fictional HTTPS transport: acknowledgements and scripted handoff demo")
 	}
 	log.Fatal(server.ListenAndServeTLS(*certPath, *keyPath)) // TLS negotiates HTTP/2 via Go's standard server
 }

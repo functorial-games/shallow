@@ -169,7 +169,7 @@ func (b *CoreBridge) view(ctx context.Context, route Route) (coreView, error) {
 			if len(fields) != 5 {
 				return coreView{}, errors.New("malformed question")
 			}
-			if fields[2] != "withdrawn" {
+			if fields[2] == "active" {
 				view.activeQuestion, view.activeQuestionID = fields[3], fields[4]
 			}
 		}
@@ -349,6 +349,12 @@ func (g *Gateway) executeCore(ctx context.Context, route Route, channel, id, inp
 				reply += "; latest " + view.latestID + " (" + view.latestKind + ")"
 			}
 			reply += ". No conversational inference."
+			// Some clients generate the event header internally. Give them a
+			// copyable command for this input, even on a retry after a newer
+			// account. The current projection's latest evidence ID may differ.
+			if g.statefulFixtures() && g.Core.RecordedPlans[route.Name] != "" {
+				reply += "\n/recorded " + id
+			}
 		case "context":
 			reply += fmt.Sprintf("%d current attributed account(s), %d active interpretation(s)", view.accounts, view.interpretations)
 			if view.latestID != "" {
