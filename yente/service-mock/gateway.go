@@ -50,7 +50,7 @@ func loadRoutes(reader io.Reader) (map[string]Route, error) {
 			}
 		}
 		role := fields[3]
-		if role != "partner" && role != "parent" && role != "friend" && role != "shared" {
+		if role != "partner" && role != "parent" && role != "friend" && role != "shared" && role != handoffRole {
 			return nil, fmt.Errorf("route line %d: invalid role", lineNumber+1)
 		}
 		if _, exists := routes[fields[0]]; exists {
@@ -92,15 +92,19 @@ type receipt struct {
 }
 
 type Gateway struct {
-	Routes   map[string]Route
-	Token    string
-	Core     *CoreBridge // nil means transport-only as before
-	mutex    sync.Mutex
-	receipts map[receiptKey]receipt // volatile fake receipts; NOT Yente's journal
+	Routes      map[string]Route
+	Token       string
+	Core        *CoreBridge
+	mutex       sync.Mutex
+	receipts    map[receiptKey]receipt // volatile fake receipts; NOT Yente's journal
+	matchActive map[string]bool        // active speaker on each fictional handoff route
 }
 
 func newGateway(routes map[string]Route, token string) *Gateway {
-	return &Gateway{Routes: routes, Token: token, receipts: make(map[receiptKey]receipt)}
+	return &Gateway{
+		Routes: routes, Token: token,
+		receipts: make(map[receiptKey]receipt), matchActive: make(map[string]bool),
+	}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -157,11 +161,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// The single dispatch point for all frontends. There is deliberately no model
-// generation, journal mutation, attribution, inference or disclosure here.
-func mockReply(route Route, channel, text string) string {
-	_ = channel
-	_ = text
+// mockReplyLocked dispatches fixture replies with g.mutex held so a change of
+// speaker and its SMS or CLI receipt are recorded together.
+func (g *Gateway) mockReplyLocked(route Route, text string) string {
+	if route.Role == handoffRole {
+		return g.handoffReplyLocked(route.Name, text)
+	}
 	return "Yente mock (" + route.Name + "): transport received the message. No model inference or disclosure occurred."
 }
 
@@ -232,7 +237,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, route Route, chan
 		http.Error(w, "last message must be user", http.StatusUnprocessableEntity)
 		return
 	}
-	answer := mockReply(route, channel, messages[len(messages)-1].Content)
+	g.mutex.Lock()
+	answer := g.mockReplyLocked(route, messages[len(messages)-1].Content)
+	g.mutex.Unlock()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	if channel == "fastchat" {
@@ -281,7 +288,7 @@ func (g *Gateway) respondOnce(w http.ResponseWriter, route Route, channel, id, s
 		http.Error(w, "event ID reused for different input", http.StatusConflict)
 		return
 	}
-	answer := mockReply(route, channel, text)
+	var answer string
 	if exists {
 		answer = previous.Reply
 	} else if len(g.receipts) >= 4096 {
@@ -289,6 +296,7 @@ func (g *Gateway) respondOnce(w http.ResponseWriter, route Route, channel, id, s
 		http.Error(w, "mock receipts exhausted", http.StatusServiceUnavailable)
 		return
 	} else {
+		answer = g.mockReplyLocked(route, text)
 		g.receipts[key] = receipt{Digest: digest, Reply: answer}
 	}
 	g.mutex.Unlock()
@@ -320,7 +328,7 @@ func (g *Gateway) cli(w http.ResponseWriter, r *http.Request, route Route) {
 		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if g.Core != nil {
+	if g.Core != nil && route.Role != handoffRole {
 		g.respondCore(w, r, route, string(body))
 		return
 	}
