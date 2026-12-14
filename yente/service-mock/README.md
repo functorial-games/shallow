@@ -1,4 +1,4 @@
-# Yente transport mock (not the matchmaker)
+# Yente transport mock
 
 **Opt-in stateful fixtures.** Configure the existing Idriç executable with `-core` for CLI access. Add `-fixture-tokens` to connect FastChat-shaped HTTPS and simulated SMS requests to the same journal. See [IDRIC-BRIDGE.md](IDRIC-BRIDGE.md) for the fixture contract.
 
@@ -8,7 +8,7 @@ It belongs beside [Shallow PR #11](https://github.com/functorial-games/shallow/p
 
 ## Contract
 
-The five fictional entries in `routes.synthetic.tsv` map route names to fixture sessions, actors and audience roles. The URL names the route. In stateful fixture mode, each route has a distinct bearer token, and the gateway verifies that the configured actor belongs to the Idriç session before sending a command. Shared-session requests are refused. These routes are for fictional participants only.
+The fictional entries in `routes.synthetic.tsv` map route names to fixture sessions, actors and audience roles. The URL names the route. In stateful fixture mode, each enabled route needs a distinct bearer token. The gateway checks the configured actor before sending journal commands. The handoff demo requires its own token and always stays outside the journal. Shared-session requests are refused. These routes are for fictional participants only.
 
 | Client | POST path | Body / response |
 | --- | --- | --- |
@@ -18,6 +18,28 @@ The five fictional entries in `routes.synthetic.tsv` map route names to fixture 
 | CLI / Shizuku rish | `/v1/cli/partner-a` | `text/plain` body and `X-Yente-Event-ID`; JSON receipt |
 
 Event IDs are scoped to route and transport. In stateful mode both FastChat formats share one namespace. The journal deduplicates retries and rejects a reused identity with different command text. A retry gets a fresh summary under current permissions. The default canned fixture keeps its original process-local SMS and CLI receipts.
+
+## Try the fictional handoff
+
+Use `handoff-demo` in place of `partner-a` in any endpoint above. Keep that same route throughout the exchange. FastChat displays the speaker name in the reply text.
+
+| Send | Reply |
+| --- | --- |
+| `Hi` | Yente offers to introduce Rowan. |
+| `/introduce` | Yente introduces Rowan and hands off the next message. |
+| `Hi` | Rowan greets you as the fictional match. |
+| `/back` | Yente returns and takes the next message. |
+
+After starting the gateway and setting up the CLI environment below, run the full exchange with distinct event IDs.
+
+```sh
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-001 'Hi'
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-002 /introduce
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-003 'Hi'
+./yente-curl.sh https://127.0.0.1:8443 handoff-demo demo-004 /back
+```
+
+The speaker selection belongs to the demo route and carries across interfaces. A restart returns the route to Yente. SMS and CLI retries return their saved replies without switching the speaker again. FastChat demo commands do not have retry IDs. The demo uses only the latest message to select a scripted reply and stays outside the journal even with `-core` enabled.
 
 ## Test
 

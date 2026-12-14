@@ -52,7 +52,7 @@ func loadRoutes(reader io.Reader) (map[string]Route, error) {
 			}
 		}
 		role := fields[3]
-		if role != "partner" && role != "parent" && role != "friend" && role != "shared" {
+		if role != "partner" && role != "parent" && role != "friend" && role != "shared" && role != handoffRole {
 			return nil, fmt.Errorf("route line %d: invalid role", lineNumber+1)
 		}
 		if _, exists := routes[fields[0]]; exists {
@@ -124,10 +124,14 @@ type Gateway struct {
 	RouteTokens map[string]string // opt-in per-route fixture credentials
 	mutex       sync.Mutex
 	receipts    map[receiptKey]receipt // volatile fake receipts; NOT Yente's journal
+	matchActive map[string]bool        // active speaker on each fictional handoff route
 }
 
 func newGateway(routes map[string]Route, token string) *Gateway {
-	return &Gateway{Routes: routes, Token: token, receipts: make(map[receiptKey]receipt)}
+	return &Gateway{
+		Routes: routes, Token: token,
+		receipts: make(map[receiptKey]receipt), matchActive: make(map[string]bool),
+	}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -194,11 +198,12 @@ func (g *Gateway) statefulFixtures() bool {
 	return g.Core != nil && g.RouteTokens != nil
 }
 
-// The single dispatch point for all frontends. There is deliberately no model
-// generation, journal mutation, attribution, inference or disclosure here.
-func mockReply(route Route, channel, text string) string {
-	_ = channel
-	_ = text
+// mockReplyLocked dispatches fixture replies with g.mutex held so a change of
+// speaker and its SMS or CLI receipt are recorded together.
+func (g *Gateway) mockReplyLocked(route Route, text string) string {
+	if route.Role == handoffRole {
+		return g.handoffReplyLocked(route.Name, text)
+	}
 	return "Yente mock (" + route.Name + "): transport received the message. No model inference or disclosure occurred."
 }
 
@@ -269,7 +274,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, route Route, chan
 		}
 		model, stream, messages = payload.Model, payload.Stream, payload.Input
 	}
-	stateful := g.statefulFixtures()
+	stateful := g.statefulFixtures() && route.Role != handoffRole
 	if model != mockModel || !stream || len(messages) == 0 || (!stateful && len(messages) > 32) {
 		http.Error(w, "unsupported mock model, stream or message history", http.StatusUnprocessableEntity)
 		return
@@ -303,7 +308,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, route Route, chan
 				return
 			}
 		}
-		answer = mockReply(route, channel, last.Content)
+		g.mutex.Lock()
+		answer = g.mockReplyLocked(route, last.Content)
+		g.mutex.Unlock()
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
@@ -353,7 +360,7 @@ func (g *Gateway) respondOnce(w http.ResponseWriter, route Route, channel, id, s
 		http.Error(w, "event ID reused for different input", http.StatusConflict)
 		return
 	}
-	answer := mockReply(route, channel, text)
+	var answer string
 	if exists {
 		answer = previous.Reply
 	} else if len(g.receipts) >= 4096 {
@@ -361,6 +368,7 @@ func (g *Gateway) respondOnce(w http.ResponseWriter, route Route, channel, id, s
 		http.Error(w, "mock receipts exhausted", http.StatusServiceUnavailable)
 		return
 	} else {
+		answer = g.mockReplyLocked(route, text)
 		g.receipts[key] = receipt{Digest: digest, Reply: answer}
 	}
 	g.mutex.Unlock()
@@ -378,7 +386,7 @@ func (g *Gateway) sms(w http.ResponseWriter, r *http.Request, route Route) {
 		http.Error(w, "invalid synthetic sender label", http.StatusUnprocessableEntity)
 		return
 	}
-	if g.statefulFixtures() {
+	if g.statefulFixtures() && route.Role != handoffRole {
 		if payload.Sender != route.Actor {
 			http.Error(w, "fixture sender disagrees with route", http.StatusForbidden)
 			return
@@ -400,7 +408,7 @@ func (g *Gateway) cli(w http.ResponseWriter, r *http.Request, route Route) {
 		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if g.Core != nil {
+	if g.Core != nil && route.Role != handoffRole {
 		g.respondCoreJSON(w, r, route, "cli", requestEventID(r), string(body))
 		return
 	}
