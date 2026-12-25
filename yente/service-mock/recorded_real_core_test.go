@@ -135,12 +135,39 @@ func TestRealCoreRecordedGatewayAcrossTransports(t *testing.T) {
  send(sms,tokenB,"application/json","",jsonBody(smsRequest{Sender:"mira",MessageID:"unused",Text:command}),422,"Idriç refused")
  verified, err := os.ReadFile(journalPath)
  if err != nil || string(verified)!=string(committed) {t.Fatal("cross-session negative control mutated journal",err)}
- smsCommand := send(sms,tokenB,"application/json","",jsonBody(smsRequest{Sender:"mira",MessageID:"sms-input",Text:"/report I need a quiet evening."}),200,"1 current attributed account").command(t)
+ firstSMS := jsonBody(smsRequest{Sender:"mira",MessageID:"sms-input",Text:"/report I need a quiet evening."})
+ smsCommand := send(sms,tokenB,"application/json","",firstSMS,200,"1 current attributed account").command(t)
  send(sms,tokenB,"application/json","",jsonBody(smsRequest{Sender:"mira",MessageID:"sms-reply",Text:smsCommand}),200,"Your account remains yours")
  committed, err = os.ReadFile(journalPath)
  if err != nil || strings.Count(string(committed),"\nadmit-answer\t")!=2 {t.Fatal("missing SMS admitted answer",err)}
+ // A's acknowledgement can be lost before an unrelated report B arrives.
+ secondSMS := jsonBody(smsRequest{Sender:"mira",MessageID:"sms-other",Text:"/report I work tomorrow."})
+ send(sms,tokenB,"application/json","",secondSMS,200,"correction target mira-private-e2")
+ beforeRetry, err := os.ReadFile(journalPath)
+ if err != nil {t.Fatal(err)}
  server.Close()
  server = start(false)
+ firstRetry := send(sms,tokenB,"application/json","",firstSMS,200,"correction target mira-private-e1; latest mira-private-e2")
+ if firstRetry.command(t)!=smsCommand || !strings.Contains(firstRetry.body,`"replayed":true`) {
+    t.Fatal("retry lost the original event")
+ }
+ afterRetry, err := os.ReadFile(journalPath)
+ if err != nil || string(afterRetry)!=string(beforeRetry) {t.Fatal("receipt lookup changed journal",err)}
+ _, targetText, _ := strings.Cut(firstRetry.body,"correction target ")
+ target, _, _ := strings.Cut(targetText,";")
+ fixSMS := jsonBody(smsRequest{Sender:"mira",MessageID:"sms-fix",Text:"/correct "+target+" report I meant a quiet morning."})
+ send(sms,tokenB,"application/json","",fixSMS,200,"correction target mira-private-e3")
+ stale := send(sms,tokenB,"application/json","",firstSMS,200,"original account superseded or unavailable for correction")
+ if strings.Contains(stale.body,"correction target ") || strings.Contains(stale.body,"mira-private-e1") {
+    t.Fatal("offered a stale or unrelated correction")
+ }
+ send(sms,tokenB,"application/json","",secondSMS,200,"correction target mira-private-e2; latest mira-private-e3")
+ send(sms,tokenB,"application/json","",jsonBody(smsRequest{Sender:"mira",MessageID:"sms-off",Text:"/withdraw-consent"}),200,"permission withdrawn")
+ withheld := send(sms,tokenB,"application/json","",secondSMS,200,"permission withdrawn")
+ if strings.Contains(withheld.body,"mira-private-e") || strings.Contains(withheld.body,"/recorded ") {
+    t.Fatal("retry disclosed evidence or a recorded command after withdrawal")
+ }
+ t.Log("SMS retry after restart preserved the original correction target and the independent report, left the journal unchanged on retry, and hid both IDs after withdrawal")
  if header:=send(responses,tokenA,"application/json","",recorded,200,"I will not treat that account as an agreement"); header.Get("X-Yente-Replayed")!="true" {t.Fatal("restart recovery failed")}
  changedInput := jsonBody(chatRequest{Model:mockModel,Stream:true,Messages:[]message{{Role:"user",Content:"/wish A different assertion"}}})
  send(chat,tokenA,"application/json","input-a",changedInput,409,"Idriç rejected")
