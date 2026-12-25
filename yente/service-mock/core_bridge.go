@@ -196,6 +196,20 @@ func containsActor(csv, actor string) bool {
 	return false
 }
 
+// Idriç appends -eN to a session that can already fill the 96-byte ID limit.
+// Only the core's own session-scoped evidence format may exceed that limit.
+func validEvidenceID(session, id string) bool {
+	if validID(id) {
+		return true
+	}
+	sequence, ok := strings.CutPrefix(id, session+"-e")
+	if !ok || !validID(session) || sequence == "" || sequence[0] == '0' {
+		return false
+	}
+	_, err := strconv.ParseUint(sequence, 10, 64)
+	return err == nil
+}
+
 // Explicit verbs keep a question, wish and hypothetical distinct from a report.
 // A free-form chat utterance is never silently turned into factual evidence.
 func coreCommand(route Route, eventID, input string) (string, string, error) {
@@ -237,7 +251,11 @@ func coreCommand(route Route, eventID, input string) (string, string, error) {
 	}
 	if word == "/correct" || word == "/reply" {
 		target, rest, ok := strings.Cut(tail, " ")
-		if !ok || !validID(target) || strings.TrimSpace(rest) == "" {
+		validTarget := validID(target)
+		if word == "/correct" {
+			validTarget = validEvidenceID(route.Session, target)
+		}
+		if !ok || !validTarget || strings.TrimSpace(rest) == "" {
 			return "", "", errors.New("correction/reply requires an identifier, kind, and wording")
 		}
 		sourceKind, wording, ok := strings.Cut(rest, " ")
@@ -353,7 +371,7 @@ func (g *Gateway) executeCore(ctx context.Context, route Route, channel, id, inp
 				verb = "say"
 			}
 			target, ok := strings.CutPrefix(strings.TrimSuffix(receipt, "\n"), "OK\t"+verb+"\t")
-			if !ok || !validID(target) {
+			if !ok || !validEvidenceID(route.Session, target) {
 				return transportReply{}, &coreFailure{http.StatusBadGateway, "unexpected Idriç input receipt"}
 			}
 			evidenceID = target
