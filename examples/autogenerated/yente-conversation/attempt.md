@@ -1,5 +1,19 @@
 # Yenta conversational engine attempt
 
+## Consent at the session boundary
+
+For each fictional session the two explicit permissions govern discussion
+and retention. A model request requires both. When either is absent, the
+transport still needs session identity and permission flags to return a
+withdrawal receipt. All substantive context stays out of that projection.
+An unsent proposal links one source session to a list of destinations.
+Withdrawal at either end revokes affected pending drafts. Reopening a
+session must never restore the old approval. A new account in a solo
+source requires fresh approval of pending wording, irrespective of meaning.
+These are journal transitions and replay checks, with no text classifier
+or erasure of audit history. The holder must still be able to revoke a
+delivered disclosure while discussion is off.
+
 ## Purpose and type sketch
 
 Implement a fictional conversational prototype that preserves attributed reports,
@@ -106,3 +120,32 @@ adapter decoded the private before/after requests. The inherited Flexible Pipes
 conversation job and its pinned independent ai-ci observer passed locally.
 The new fixture is deterministic mock coverage. Interpretation, note attachment
 and source review are supplied decisions in this exercise.
+
+## Preserving what a reply answered
+
+A delivered question can explain a person's answer long after that turn is
+ineligible for redelivery. Record which evidence and hypothesis keys were
+available when composing each turn. A correction or withdrawal in the same
+session invalidates the plan for recovery. Keep an answered question only
+as historical context when none of the withdrawn material was available to
+it. This conservative check includes uncited material. A later withdrawal
+can still remove that history from the next request. A corrected answer
+inherits the original question link, while the audit retains the prior reply.
+
+Pending drafts lack complete evidence dependencies. Withdraw unsent drafts
+from affected source sessions and require a fresh revision and approval.
+Keep deliveries already made in the historical record. These are pure
+`State → State` changes derived on journal replay, with no new I/O or
+command syntax. Verify with paired earlier questions, a later unrelated
+correction, withdrawal of an exposed source, and a pending disclosure
+across restart. The qualification workflow supplies execution evidence.
+
+The pinned Idriç compiler at 2bce7677f513d711875e978bd6f5ad28b9e54d58
+built this revision with the Chez backend and the package command above on
+Linux x86-64. Explicit record types and a ReplyLink constructor fixed two
+ambiguous updates. The independent ai-ci executable from revision
+59cfce17ddae1178519efccf6792a3fea4d344cc passed its 124 checks against
+the rebuilt executable and the family fixture. Separate local replays
+preserved an unexposed question, retired it after a correction to its premise,
+rejected stale drafts, refused a withdrawn model request and confirmed that
+repeating a revocation preserves a later independent delivery.

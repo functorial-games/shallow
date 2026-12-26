@@ -19,6 +19,7 @@ func main() {
 	stateRoot := flag.String("state-root", "", "absolute path to trusted fictional Idriç journal root")
 	materials := flag.String("materials", "", "absolute path to original Yente conversation materials")
 	routeTokensPath := flag.String("fixture-tokens", "", "private TSV of fictional route names and distinct bearer tokens")
+	recordedPlansPath := flag.String("recorded-plans", "", "fictional route-to-recorded-plan TSV; requires core and fixture tokens")
 	flag.Parse()
 	if *certPath == "" || *keyPath == "" {
 		log.Fatal("TLS -cert and -key are required; plaintext mode is not provided")
@@ -68,6 +69,20 @@ func main() {
 		}
 		gateway.RouteTokens, err = loadRouteTokens(credentials, routes)
 		_ = credentials.Close()
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	if *recordedPlansPath != "" {
+		if !gateway.statefulFixtures() {
+			log.Fatal("-recorded-plans requires both -core and -fixture-tokens")
+		}
+		planFile, err := os.Open(*recordedPlansPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		gateway.Core.RecordedPlans, err = loadRecordedPlans(planFile, routes)
+		_ = planFile.Close()
 		if err != nil {
 			log.Fatal(err)
 		}

@@ -194,6 +194,22 @@ func TestFrameAndCommandParsing(t *testing.T) {
 	}
 }
 
+func TestLongSessionCorrectionTarget(t *testing.T) {
+	route := Route{Name: "partner-a", Session: strings.Repeat("s", 96), Actor: "lio", Role: "partner"}
+	target := route.Session + "-e1"
+	if validID(target) || !validEvidenceID(route.Session, target) {
+		t.Fatal("a generated evidence ID must fit without increasing the transport ID limit")
+	}
+	if _, _, err := coreCommand(route, "fix", "/correct "+target+" report Updated"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"x" + target, target + "x", route.Session + "-e0", route.Session + "-e"} {
+		if _, _, err := coreCommand(route, "fix", "/correct "+bad+" report Updated"); err == nil {
+			t.Fatalf("accepted invalid long evidence ID %q", bad)
+		}
+	}
+}
+
 // Genuine Idriç process integration is intentionally opt-in: set
 // YENTE_CORE_BINARY and YENTE_CORE_MATERIALS (and optionally YENTE_SEED_FILE).
 // It does not run a fake journal and remains skipped without the built core.

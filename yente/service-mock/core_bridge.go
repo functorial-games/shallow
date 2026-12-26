@@ -27,6 +27,7 @@ const maxCoreOutput = 1 << 20
 
 type CoreBridge struct {
 	Binary, StateRoot, Materials string
+	RecordedPlans map[string]string // immutable fictional plans; never a journal
 	mu                           sync.Mutex // serialize script/show across this gateway instance
 	run                          func(context.Context, ...string) (string, error)
 }
@@ -55,7 +56,7 @@ func newCoreBridge(binary, root, materials string) (*CoreBridge, error) {
 			return "", errors.New("Idriç output exceeds size limit")
 		}
 		if err != nil {
-			return "", fmt.Errorf("Idriç process failed: %w", err)
+			return string(out), fmt.Errorf("Idriç process failed: %w", err)
 		}
 		return string(out), nil
 	}
@@ -83,6 +84,7 @@ type coreView struct {
 	discussion, retention            bool
 	accounts, interpretations        int
 	latestID, latestKind             string
+	correctionID                     string
 	activeQuestionID, activeQuestion string
 }
 
@@ -123,6 +125,10 @@ func parseFramedRow(line string) ([]string, error) {
 // Only the real Idriç `show` operation supplies this projection. Nothing is
 // constructed from client history or from another route's journal entries.
 func (b *CoreBridge) view(ctx context.Context, route Route) (coreView, error) {
+	return b.viewForInput(ctx, route, "")
+}
+
+func (b *CoreBridge) viewForInput(ctx context.Context, route Route, evidenceID string) (coreView, error) {
 	output, err := b.script(ctx, "show\t"+route.Session)
 	if err != nil {
 		return coreView{}, err
@@ -161,6 +167,9 @@ func (b *CoreBridge) view(ctx context.Context, route Route) (coreView, error) {
 			if fields[7] == "current" {
 				view.accounts++
 				view.latestID, view.latestKind = fields[1], fields[3]
+				if fields[1] == evidenceID && fields[2] == route.Actor {
+					view.correctionID = evidenceID
+				}
 			}
 		case "tentative":
 			view.interpretations++
@@ -168,7 +177,7 @@ func (b *CoreBridge) view(ctx context.Context, route Route) (coreView, error) {
 			if len(fields) != 5 {
 				return coreView{}, errors.New("malformed question")
 			}
-			if fields[2] != "withdrawn" {
+			if fields[2] == "active" {
 				view.activeQuestion, view.activeQuestionID = fields[3], fields[4]
 			}
 		}
@@ -185,6 +194,20 @@ func containsActor(csv, actor string) bool {
 		}
 	}
 	return false
+}
+
+// Idriç appends -eN to a session that can already fill the 96-byte ID limit.
+// Only the core's own session-scoped evidence format may exceed that limit.
+func validEvidenceID(session, id string) bool {
+	if validID(id) {
+		return true
+	}
+	sequence, ok := strings.CutPrefix(id, session+"-e")
+	if !ok || !validID(session) || sequence == "" || sequence[0] == '0' {
+		return false
+	}
+	_, err := strconv.ParseUint(sequence, 10, 64)
+	return err == nil
 }
 
 // Explicit verbs keep a question, wish and hypothetical distinct from a report.
@@ -228,7 +251,11 @@ func coreCommand(route Route, eventID, input string) (string, string, error) {
 	}
 	if word == "/correct" || word == "/reply" {
 		target, rest, ok := strings.Cut(tail, " ")
-		if !ok || !validID(target) || strings.TrimSpace(rest) == "" {
+		validTarget := validID(target)
+		if word == "/correct" {
+			validTarget = validEvidenceID(route.Session, target)
+		}
+		if !ok || !validTarget || strings.TrimSpace(rest) == "" {
 			return "", "", errors.New("correction/reply requires an identifier, kind, and wording")
 		}
 		sourceKind, wording, ok := strings.Cut(rest, " ")
@@ -286,13 +313,17 @@ func (g *Gateway) executeCore(ctx context.Context, route Route, channel, id, inp
 	if !validMessage(input) {
 		return transportReply{}, &coreFailure{http.StatusUnprocessableEntity, "invalid fictional command"}
 	}
+	if strings.HasPrefix(input, "/recorded ") {
+		return g.executeRecorded(ctx, route, channel, input)
+	}
 	if id != "" && !validID(id) {
 		return transportReply{}, &coreFailure{http.StatusUnprocessableEntity, "invalid event identity"}
 	}
 	if input != "/context" && id == "" {
 		return transportReply{}, &coreFailure{http.StatusUnprocessableEntity, "state-changing commands require an event identity"}
 	}
-	operation, command, err := coreCommand(route, coreEventID(route, channel, id), input)
+	eventID := coreEventID(route, channel, id)
+	operation, command, err := coreCommand(route, eventID, input)
 	if err != nil {
 		return transportReply{}, &coreFailure{http.StatusUnprocessableEntity, err.Error()}
 	}
@@ -310,6 +341,7 @@ func (g *Gateway) executeCore(ctx context.Context, route Route, channel, id, inp
 	}
 	var emitted string
 	if operation != "context" {
+		eventCommand := command
 		if g.statefulFixtures() {
 			command = "transport-" + command
 		}
@@ -323,7 +355,28 @@ func (g *Gateway) executeCore(ctx context.Context, route Route, channel, id, inp
 		if strings.Count(strings.TrimSuffix(emitted, "\n"), "\n") != 0 {
 			return transportReply{}, &coreFailure{http.StatusBadGateway, "unexpected Idriç output"}
 		}
-		view, err = g.Core.view(ctx, route)
+		var evidenceID string
+		if view.discussion && view.retention && (operation == "account" || operation == "reply" || operation == "correct") {
+			receipt := emitted
+			// An opaque transport retry confirms the exact input already exists.
+			// The identical event returns its receipt without a second append.
+			if g.statefulFixtures() && emitted == "OK\treplayed\t"+eventID+"\n" {
+				receipt, err = g.Core.script(ctx, eventCommand)
+				if err != nil {
+					return transportReply{}, &coreFailure{http.StatusBadGateway, "Idriç input receipt unavailable"}
+				}
+			}
+			verb := operation
+			if verb == "account" {
+				verb = "say"
+			}
+			target, ok := strings.CutPrefix(strings.TrimSuffix(receipt, "\n"), "OK\t"+verb+"\t")
+			if !ok || !validEvidenceID(route.Session, target) {
+				return transportReply{}, &coreFailure{http.StatusBadGateway, "unexpected Idriç input receipt"}
+			}
+			evidenceID = target
+		}
+		view, err = g.Core.viewForInput(ctx, route, evidenceID)
 		if err != nil {
 			return transportReply{}, &coreFailure{http.StatusBadGateway, "Idriç scoped context unavailable"}
 		}
@@ -341,10 +394,21 @@ func (g *Gateway) executeCore(ctx context.Context, route Route, channel, id, inp
 			}
 		case "account", "reply", "correct":
 			reply += fmt.Sprintf("%s recorded by Idriç; %d current attributed account(s)", operation, view.accounts)
+			if view.correctionID != "" {
+				reply += "; correction target " + view.correctionID
+			} else {
+				reply += "; original account superseded or unavailable for correction"
+			}
 			if view.latestID != "" {
 				reply += "; latest " + view.latestID + " (" + view.latestKind + ")"
 			}
 			reply += ". No conversational inference."
+			// Some clients generate the event header internally. Give them a
+			// copyable command for this input, even on a retry after a newer
+			// account. The current projection's latest evidence ID may differ.
+			if g.statefulFixtures() && g.Core.RecordedPlans[route.Name] != "" {
+				reply += "\n/recorded " + id
+			}
 		case "context":
 			reply += fmt.Sprintf("%d current attributed account(s), %d active interpretation(s)", view.accounts, view.interpretations)
 			if view.latestID != "" {

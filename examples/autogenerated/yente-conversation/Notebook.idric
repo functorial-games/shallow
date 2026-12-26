@@ -25,6 +25,10 @@ is_question plan = plan_delivered plan && elem (move_name (planned_move plan))
   ["episode", "expectation", "constraint", "hypothetical", "interpretation", "revisit", "disclosure"]
 
 export
+question_in_context : TurnPlan → Bool
+question_in_context plan = plan_active plan || historical_question plan
+
+export
 notes_for : Dimension → State → List (Reading, Hypothesis)
 notes_for axis state = mapMaybe current (readings state)
   where
@@ -56,7 +60,7 @@ inquiries session state =
   where
     asked : (Dimension, Text) → Bool
     asked (axis, gap) = any (\plan => same_key (session_id session) (plan_session plan) &&
-      target_uncertainty plan ≟ ("axis:" ++ axis_id axis) && wording plan ≟ gap && plan_active plan && plan_delivered plan) (plans state)
+      target_uncertainty plan ≟ ("axis:" ++ axis_id axis) && wording plan ≟ gap && question_in_context plan && plan_delivered plan) (plans state)
     gaps : Dimension → List (Dimension, Text)
     gaps axis = case notes_for axis state of
       [] => [(axis, open_question axis)]
@@ -83,7 +87,7 @@ profile_rows session state =
         reviews = filter (\review => same_key target (review_session review)) (source_reviews state)
         links = filter (\link => any (\item => same_key target (evidence_session item) &&
                         same_key (response link) (evidence_id item) && not (superseded item)) (evidence state) &&
-                        any (\plan => same_key (question link) (plan_id plan) && plan_active plan) (plans state)) (reply_links state)
+                        any (\plan => same_key (question link) (plan_id plan) && question_in_context plan) (plans state)) (reply_links state)
     in concatMap (axis_rows state) (axes_in target state) ++
        map (\review => ["source-under-review", key_text (basis review), csv (map key_text (affected_accounts review))]) reviews ++
        map (\link => ["reply-to", key_text (response link), key_text (question link), key_text (heard_through link)]) links ++
